@@ -1,0 +1,20 @@
+# Terraform
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+*.tfvars
+*.tfvars.json
+!terraform.tfvars.example
+!rotation.auto.tfvars
+.terraformrc
+terraform.rc
+*.tfplan
+
+# OS / editor
+.DS_Store
+*.swp
+
+# Claude Code project metadata
+.claude/
