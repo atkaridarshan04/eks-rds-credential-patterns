@@ -5,7 +5,7 @@ External Secrets Operator and Reloader are installed by Terraform (`terraform/mo
 What this gives every namespace in the cluster, with no further setup:
 
 - A single `ClusterSecretStore` named `aws-secrets-manager`, backed by the `external-secrets` service account's Pod Identity role (read-only, scoped to the role secrets this stack generates — see `terraform/main.tf`'s `external_secrets` policy document).
-- Reloader watching Secrets/ConfigMaps cluster-wide (`reloader.watchGlobally=true`). Any Deployment that wants a rolling restart when its Secret changes opts in with one annotation:
+- Reloader watching Secrets/ConfigMaps cluster-wide (`reloader.watchGlobally=true`), also in the `external-secrets` namespace, not its own. A Deployment opts into a rolling restart on Secret change with one annotation:
 
 ```yaml
 metadata:

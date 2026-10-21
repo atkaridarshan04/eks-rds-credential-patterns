@@ -16,7 +16,7 @@ variable "external_secrets_chart_version" {
 
 variable "reloader_chart_version" {
   type    = string
-  default = "1.0.87"
+  default = "2.2.18"
 }
 
 variable "aws_region" {

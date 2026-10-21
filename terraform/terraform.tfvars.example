@@ -1,6 +1,6 @@
-aws_region      = "us-east-1"
+aws_region      = "ap-south-1"
 project_name    = "eks-rds-credential-patterns"
-bootstrap_image = "<your-registry>/db-bootstrap:latest"
+bootstrap_image = "ghcr.io/<your-github-username>/db-bootstrap:latest"
 
 databases = {
   appdb = {

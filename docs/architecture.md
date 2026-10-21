@@ -10,6 +10,8 @@ One RDS instance per environment, not per project. Services and tenants share it
 
 Each service/tenant gets its own database on the shared instance - independent ownership, independent grants, a `DROP DATABASE` blast radius. Schema-per-tenant suits very many small tenants (connection-count overhead); shared-schema-plus-RLS suits tenants that must query across each other's data. Database-per-service/tenant is the default here.
 
+Postgres grants `CONNECT` to `PUBLIC` on every database by default, which would let `appdb_app` reach other databases too - the bootstrap Job revokes it for databases it creates fresh; for an existing one (`migration.md`), only by hand, after confirming every current connector already has an explicit grant.
+
 ## 3. Credential chain: master → migrator → app
 
 ```mermaid
@@ -74,6 +76,8 @@ flowchart LR
 ```
 
 ESO mirrors a Secrets Manager secret into a Kubernetes Secret on a `refreshInterval` - it doesn't rotate anything itself. Reloader restarts anything annotated `reloader.stakater.com/auto: "true"` when that Secret changes, which is what gets a new password into a pod that only reads it once, at startup.
+
+Two separate gaps, not one: Postgres has the new password immediately, but the Secret only catches up on ESO's next tick, and the pod only catches up once Reloader restarts it after that. `refreshInterval` is minutes, not hours, to keep the first gap short - Reloader only covers the second.
 
 This path is for long-running workloads only. The demo app's one-shot migrate Job skips it entirely - Reloader doesn't watch Jobs (they don't get "restarted," they run once and exit), so it fetches its credential directly via its own Pod Identity role instead (section 5).
 

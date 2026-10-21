@@ -19,7 +19,7 @@ spec:
       restartPolicy: Never
       containers:
         - name: migrate
-          image: "<your-registry>/db-bootstrap:latest" # same image as terraform/modules/db-credentials/image
+          image: "ghcr.io/<your-github-username>/db-bootstrap:latest" # same image as terraform/modules/db-credentials/image
           env:
             - name: SECRET_NAME
               value: eks-rds-credential-patterns/appdb/appdb_migrator

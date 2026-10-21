@@ -14,14 +14,14 @@ Read `architecture.md` first if you haven't - this doc is the build order, not t
 This repo's root `backend "s3"` block is intentionally empty - supply it per-environment so the same code can be applied to more than one account/region without editing `.tf` files:
 
 ```
-aws s3api create-bucket --bucket <your-tfstate-bucket> --region us-east-1
+aws s3api create-bucket --bucket <your-tfstate-bucket> --region ap-south-1
 ```
 
 ```
 terraform -chdir=terraform init \
   -backend-config="bucket=<your-tfstate-bucket>" \
   -backend-config="key=eks-rds-credential-patterns/terraform.tfstate" \
-  -backend-config="region=us-east-1" \
+  -backend-config="region=ap-south-1" \
   -backend-config="use_lockfile=true"
 ```
 
@@ -31,9 +31,12 @@ terraform -chdir=terraform init \
 
 ```
 cd terraform/modules/db-credentials/image
-docker build -t <your-registry>/db-bootstrap:latest .
-docker push <your-registry>/db-bootstrap:latest
+echo $GITHUB_TOKEN | docker login ghcr.io -u <your-github-username> --password-stdin
+docker build --platform linux/amd64 -t ghcr.io/<your-github-username>/db-bootstrap:latest .
+docker push ghcr.io/<your-github-username>/db-bootstrap:latest
 ```
+
+See the image's own README for why this is private by default (and the ECR alternative if you'd rather not deal with that).
 
 ## 3. Configure variables
 
@@ -46,12 +49,13 @@ Set `bootstrap_image` to the image you just pushed. The defaults otherwise stand
 ## 4. Apply
 
 ```
+terraform -chdir=terraform plan
 terraform -chdir=terraform apply
 ```
 
 In order: VPC, EKS (Pod Identity enabled, IRSA disabled), RDS (AWS-managed master password), a Pod Identity role per AWS-authenticating workload, the bootstrap Job (creates the migrator/app roles and `appdb`, sets SCRAM verifiers, grants DML), and the platform layer (ESO + Reloader via Helm, plus the `ClusterSecretStore`).
 
-Expect this to take 15-20 minutes - EKS cluster creation dominates. One apply, no `-target` staging: the `ClusterSecretStore` uses `kubectl_manifest` (`lazy_load = true`) instead of `kubernetes_manifest`, which would otherwise need the cluster and CRD to already exist at plan time.
+Expect this to take 15-20 minutes - EKS cluster creation dominates. One apply, no `-target` staging: `ClusterSecretStore` uses `kubectl_manifest` (`lazy_load = true`) instead of `kubernetes_manifest`, and `db_credentials`/`platform` each carry an explicit `depends_on = [module.eks]` so nodes are actually ready first, not just the control plane.
 
 ## 5. Verify the credential chain
 
@@ -62,6 +66,8 @@ kubectl get pods -n external-secrets    # external-secrets + reloader running
 kubectl get clustersecretstore          # aws-secrets-manager, status Valid
 ```
 
+![bootstrap Job completed, logs showing database/role creation](assets/bootstrap-job-logs.png)
+
 ```
 terraform -chdir=terraform output role_secret_arns
 ```
@@ -71,16 +77,18 @@ Each ARN there is a credential the bootstrap Job just created and set on Postgre
 To prove a credential actually works, independent of the demo app, run an ephemeral debug pod directly against it:
 
 ```
-kubectl run psql-check --rm -it --restart=Never --image=postgres:16-alpine -- \
+kubectl run psql-check --rm -it --restart=Never --image=postgres:18-alpine -- \
   psql "host=$(terraform -chdir=terraform output -raw rds_endpoint) user=appdb_app dbname=appdb sslmode=require" \
   -c "SELECT current_user;"
 ```
+
+![psql confirming current_user is appdb_app](assets/verify-psql-current-user.png)
 
 It'll prompt for the password - fetch it with `aws secretsmanager get-secret-value --secret-id eks-rds-credential-patterns/appdb/appdb_app --query SecretString --output text | jq -r .password`.
 
 ## 6. Deploy the demo app
 
-See `k8s/demo-app/README.md` for building/pushing the app's image - `migrate-job.yaml` needs no separate build, it reuses the image pushed in step 2. Then, in order:
+No separate build - the demo app and `migrate-job.yaml` both reuse the image pushed in step 2 (see `k8s/demo-app/README.md`). Then, in order:
 
 ```
 kubectl apply -f k8s/demo-app/namespace.yaml
@@ -91,7 +99,21 @@ kubectl apply -f k8s/demo-app/deployment.yaml
 kubectl port-forward -n demo-app svc/demo-app-backend 8080:80
 ```
 
-`http://localhost:8080` should render "Hello Docker!" - the app connected as `appdb_app`, read a row the migrator seeded, and that's the whole chain working end to end.
+`curl localhost:8080` should return `{"status": "ok", "greeting": "Docker"}` - the app connected as `appdb_app`, read a row the migrator seeded, and that's the whole chain working end to end.
+
+To see the same row directly, independent of the app:
+
+```
+kubectl run psql-check --rm -it --restart=Never --image=postgres:18-alpine -- \
+  psql "host=$(terraform -chdir=terraform output -raw rds_endpoint) user=appdb_app dbname=appdb sslmode=require" \
+  -c "SELECT * FROM greetings;"
+```
+
+![psql showing the greetings row the migrator seeded](assets/verify-psql-greetings-row.png)
+
+Password: `aws secretsmanager get-secret-value --secret-id eks-rds-credential-patterns/appdb/appdb_app --query SecretString --output text | jq -r .password`.
+
+To check the roles themselves, connect the same way as `appdb_migrator` instead (swap `user=` and fetch its own secret from `.../appdb/appdb_migrator`), then run `\du appdb*` - confirms both roles exist with the expected split: migrator can create objects, app is login-only with no creation rights.
 
 ## 7. Prove rotation works
 

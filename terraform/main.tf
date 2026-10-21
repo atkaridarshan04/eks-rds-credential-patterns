@@ -40,6 +40,8 @@ module "db_credentials" {
   bootstrap_image   = var.bootstrap_image
 
   tags = local.tags
+
+  depends_on = [module.eks] # cluster_name alone only waits for the control plane
 }
 
 # ESO's ClusterSecretStore reads through this role, scoped to exactly these secrets.
@@ -67,6 +69,8 @@ module "platform" {
   aws_region                       = var.aws_region
   external_secrets_namespace       = var.external_secrets_namespace
   external_secrets_service_account = "external-secrets"
+
+  depends_on = [module.eks] # helm_release waits for pods Ready, so this needs a node too
 }
 
 # k8s/demo-app/migrate-job.yaml reads its own credential directly via this role -

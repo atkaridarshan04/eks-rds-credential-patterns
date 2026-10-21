@@ -5,7 +5,7 @@ variable "identifier" {
 
 variable "engine_version" {
   type    = string
-  default = "16.4"
+  default = "18.6"
 }
 
 variable "instance_class" {

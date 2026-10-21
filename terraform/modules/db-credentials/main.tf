@@ -101,11 +101,12 @@ resource "kubernetes_config_map_v1" "scripts" {
   }
 }
 
-# Job name is keyed off role topology + password_versions, so a version bump forces a new Job.
+# Keyed off role topology, password_versions, and bootstrap.py's own hash - editing the script also forces a new Job.
 locals {
   bootstrap_trigger = sha1(jsonencode({
     roles    = local.role_specs
     versions = var.password_versions
+    script   = filesha256("${path.module}/scripts/bootstrap.py")
   }))
 }
 

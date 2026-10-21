@@ -37,15 +37,18 @@ def ensure_role(cur, role_name: str) -> None:
     if cur.fetchone() is None:
         print(f"creating role {role_name}")
         cur.execute(sql.SQL("CREATE ROLE {} WITH LOGIN").format(sql.Identifier(role_name)))
+    # CREATEROLE doesn't grant membership in the role it creates; needed for OWNER/FOR ROLE below.
+    cur.execute(sql.SQL("GRANT {} TO CURRENT_USER").format(sql.Identifier(role_name)))
 
 
-def ensure_database(cur, db_name: str, owner_role: str) -> None:
+def ensure_database(cur, db_name: str, owner_role: str) -> bool:
     cur.execute("SELECT 1 FROM pg_database WHERE datname = %s", (db_name,))
     if cur.fetchone() is None:
         print(f"creating database {db_name} owned by {owner_role}")
         cur.execute(sql.SQL("CREATE DATABASE {} OWNER {}").format(sql.Identifier(db_name), sql.Identifier(owner_role)))
-    else:
-        cur.execute(sql.SQL("ALTER DATABASE {} OWNER TO {}").format(sql.Identifier(db_name), sql.Identifier(owner_role)))
+        return True
+    cur.execute(sql.SQL("ALTER DATABASE {} OWNER TO {}").format(sql.Identifier(db_name), sql.Identifier(owner_role)))
+    return False
 
 
 def set_role_password(cur, role_name: str, verifier: str) -> None:
@@ -105,8 +108,13 @@ def main() -> None:
             app = roles["app"]
 
             ensure_role(cur, migrator["role"])
-            ensure_database(cur, db_name, migrator["role"])
+            created = ensure_database(cur, db_name, migrator["role"])
             ensure_role(cur, app["role"])
+
+            if created:
+                # Safe only for a database we just created - nothing has connected yet.
+                # An existing database (migration.md) needs this revoked by hand instead.
+                cur.execute(sql.SQL("REVOKE CONNECT ON DATABASE {} FROM PUBLIC").format(sql.Identifier(db_name)))
 
             migrator_secret = get_secret_json(secrets_client, migrator["secret_arn"])
             set_role_password(cur, migrator["role"], scram_sha_256_verifier(migrator_secret["password"]))

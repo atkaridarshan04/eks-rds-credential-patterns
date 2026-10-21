@@ -2,6 +2,12 @@
 
 A reference implementation of RDS credential management done properly on EKS: one RDS Postgres instance, a master credential that's never embedded in application config, a `migrator` role (DDL) split from an `app` role (DML-only), passwords that never touch Terraform state or Postgres's logs in plaintext, and the Kubernetes plumbing (EKS Pod Identity, External Secrets Operator, Reloader) that gets a rotated credential into a running pod with no manual step.
 
+## Docs
+
+- [`docs/architecture.md`](./docs/architecture.md) - the pattern itself: credential chain, SCRAM mechanism, Pod Identity, why rotation is a scheduled apply. Read this first.
+- [`docs/bootstrap.md`](./docs/bootstrap.md) - building this from scratch.
+- [`docs/migration.md`](./docs/migration.md) - adopting this pattern on an app that already has a shared/master credential.
+
 ## Layout
 
 ```bash
@@ -19,18 +25,18 @@ terraform/
 └── rotate-credentials.yml   scheduled apply that rotates migrator/app credentials
 
 k8s/
-├── platform/   notes on what the platform module gives every namespace
-└── demo-app/   Spring Boot + Postgres demo app proving the chain works
+├── platform/               notes on what the platform module gives every namespace
+└── demo-app/               tiny Python + Postgres demo app proving the chain works
 
 docs/
-├── architecture.md   the pattern itself - read this first
-├── bootstrap.md      building this from scratch
-└── migration.md      adopting this pattern on an app with a shared/master credential
+├── architecture.md         the pattern itself - read this first
+├── bootstrap.md            building this from scratch
+└── migration.md            adopting this pattern on an app with a shared/master credential
 ```
 
 ## Quickstart
 
-Full walkthrough in `docs/bootstrap.md`; short version:
+Full walkthrough in [docs/bootstrap.md](./docs/bootstrap.md); short version:
 
 1. Create a state bucket, `terraform init` with `-backend-config`.
 2. Build and push the image in `terraform/modules/db-credentials/image`.

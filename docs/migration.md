@@ -10,13 +10,16 @@ A single role - `legacy_app` - owns every table and is what the app connects as:
 
 **1. Point `databases` at the existing database**, with new role names (`legacyapp_migrator` / `legacyapp_app` - don't reuse `legacy_app`). `terraform apply` creates both roles with SCRAM-verified passwords and the usual grants; they just don't own anything yet.
 
-**2. Reassign ownership**, connected as the RDS master:
+**2. Reassign ownership**, connected as the RDS master. `REASSIGN OWNED` requires membership in *both* roles - the Job already granted master membership in `legacyapp_migrator` when it created it, but not in `legacy_app`, and taking over ownership needs `CREATE` on the schema too:
 
 ```sql
+GRANT legacy_app TO postgres;
+GRANT CREATE ON SCHEMA public TO legacyapp_migrator;
 REASSIGN OWNED BY legacy_app TO legacyapp_migrator;
+REVOKE legacy_app FROM postgres;
 ```
 
-Moves every table/sequence/view/function `legacy_app` owns to `legacyapp_migrator` in one statement - catalog entries only, no data copied, no rows locked.
+(Repeat the `GRANT CREATE ON SCHEMA` line per schema beyond `public`.) Moves every table/sequence/view/function `legacy_app` owns to `legacyapp_migrator` in one statement - catalog entries only, no data copied, no rows locked. The final `REVOKE` hands the privilege back.
 
 **3. Grant the app role DML + future-table privileges** (the bootstrap Job already did this in step 1 if `databases` includes the entry - same grants as `architecture.md` section 3, now against pre-existing tables):
 
@@ -41,6 +44,14 @@ Leave it a few days before `DROP ROLE legacy_app` - `NOLOGIN` is reversible, `DR
 
 **7. Stop using the master beyond this migration.** If `legacy_app` was the master user itself, this is the step that fixes it: once step 6 is done, no app holds the master credential, and `architecture.md`'s chain - master used once, migrator for DDL, app for DML - holds going forward.
 
+**8. Close the `PUBLIC` default**, last, once every connector to this database holds an explicit grant - not just the two new roles, anything else quietly relying on it too:
+
+```sql
+REVOKE CONNECT ON DATABASE appdb FROM PUBLIC;
+```
+
+The bootstrap Job only does this automatically for a database it creates fresh - for an existing one, only by hand, here.
+
 ## Why this order
 
-Step 2 before step 4: step 3's `ALTER DEFAULT PRIVILEGES FOR ROLE` needs `legacyapp_migrator` to already own the tables. Step 4 before confirming step 6 is what makes this zero-downtime: old and new credentials both work until you explicitly revoke the old one.
+Step 2 before step 4: step 3's `ALTER DEFAULT PRIVILEGES FOR ROLE` needs `legacyapp_migrator` to already own the tables. Step 4 before confirming step 6 is what makes this zero-downtime. Step 8 last, since it only accounts for connectors this doc knows about.

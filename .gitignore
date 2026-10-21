@@ -16,5 +16,8 @@ terraform.rc
 .DS_Store
 *.swp
 
+# Python
+__pycache__/
+
 # Claude Code project metadata
 .claude/
