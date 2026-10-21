@@ -1,0 +1,54 @@
+# Connects as appdb_app (DML only). reloader.stakater.com/auto rolls this pod when ESO re-syncs the secret.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: demo-app-backend
+  namespace: demo-app
+  annotations:
+    reloader.stakater.com/auto: "true"
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: demo-app-backend
+  template:
+    metadata:
+      labels:
+        app: demo-app-backend
+    spec:
+      containers:
+        - name: backend
+          image: "<your-registry>/demo-app-backend:latest"
+          ports:
+            - containerPort: 8080
+          envFrom:
+            - secretRef:
+                name: demo-app-db-credentials
+          env:
+            # Disables the image's own schema.sql/data.sql init - that would need DDL on the app role.
+            - name: SPRING_DATASOURCE_INITIALIZATION_MODE
+              value: "never"
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8080
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: demo-app-backend
+  namespace: demo-app
+spec:
+  selector:
+    app: demo-app-backend
+  ports:
+    - port: 80
+      targetPort: 8080

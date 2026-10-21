@@ -1,0 +1,43 @@
+# Runs under the migrator role, the only identity here with DDL rights. Re-apply on schema changes.
+# Fetches its own credential via Pod Identity - no ExternalSecret, no K8s Secret for this one.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: demo-app-migrate
+  namespace: demo-app
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: demo-app-migrate
+  namespace: demo-app
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      serviceAccountName: demo-app-migrate
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: "<your-registry>/db-bootstrap:latest" # same image as terraform/modules/db-credentials/image
+          env:
+            - name: SECRET_NAME
+              value: eks-rds-credential-patterns/appdb/appdb_migrator
+          command:
+            - python3
+            - -c
+            - |
+              import json, os, boto3, psycopg2
+
+              secret = json.loads(boto3.client("secretsmanager")
+                  .get_secret_value(SecretId=os.environ["SECRET_NAME"])["SecretString"])
+
+              conn = psycopg2.connect(
+                  host=secret["host"], port=secret["port"], dbname=secret["dbname"],
+                  user=secret["username"], password=secret["password"], sslmode="require",
+              )
+              conn.autocommit = True
+              with conn.cursor() as cur:
+                  cur.execute("CREATE TABLE IF NOT EXISTS greetings (id serial PRIMARY KEY, name varchar(50) NOT NULL)")
+                  cur.execute("INSERT INTO greetings(name) SELECT 'Docker' WHERE NOT EXISTS (SELECT 1 FROM greetings WHERE id = 1)")
+              conn.close()
