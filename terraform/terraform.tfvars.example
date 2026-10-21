@@ -1,0 +1,18 @@
+aws_region      = "us-east-1"
+project_name    = "eks-rds-credential-patterns"
+bootstrap_image = "<your-registry>/db-bootstrap:latest"
+
+databases = {
+  appdb = {
+    name          = "appdb"
+    migrator_role = "appdb_migrator"
+    app_role      = "appdb_app"
+  }
+}
+
+# Initial value only - once rotate-credentials.yml has run once, rotation.auto.tfvars
+# (auto-loaded, takes precedence) is the real source of truth; don't hand-edit it.
+password_versions = {
+  appdb_migrator = 1
+  appdb_app      = 1
+}
