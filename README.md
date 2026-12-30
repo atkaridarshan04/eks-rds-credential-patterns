@@ -2,6 +2,15 @@
 
 A reference implementation of RDS credential management done properly on EKS: one RDS Postgres instance, a master credential that's never embedded in application config, a `migrator` role (DDL) split from an `app` role (DML-only), passwords that never touch Terraform state or Postgres's logs in plaintext, and the Kubernetes plumbing (EKS Pod Identity, External Secrets Operator, Reloader) that gets a rotated credential into a running pod with no manual step.
 
+## Architecture
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/architecture-dark.svg">
+  <img src="./docs/assets/architecture-light.svg" alt="Architecture: Change the database password without touching the app">
+</picture>
+
+[Open the diagram in full size](./docs/assets/architecture-full.png)
+
 ## Docs
 
 - [`docs/architecture.md`](./docs/architecture.md) - the pattern itself: credential chain, SCRAM mechanism, Pod Identity, why rotation is a scheduled apply. Read this first.
